@@ -9,6 +9,16 @@ unavailable. No hosted account or cloud file store is needed.
 non-sensitive data. Read the [threat model](SECURITY.md) and
 [validation notes](docs/validation.md) before deployment.
 
+## Demo
+
+[Watch the Linux desktop demo (MP4)](docs/demo/CipherShare-demo.mp4) · [Send screen](docs/demo/Ready.png)
+
+The Flutter app sends a 96 MiB sample to a paired Rust CLI receiver on the
+same Linux machine over loopback. The received file matched the original
+byte for byte. The speed shown is specific to this local run.
+
+[![CipherShare showing progress during the encrypted transfer](docs/demo/Active.png)](docs/demo/CipherShare-demo.mp4)
+
 ## Install the CLI
 
 Install current stable Rust with rustup and your platform's C/C++ build
