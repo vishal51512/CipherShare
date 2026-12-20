@@ -13,6 +13,12 @@ void main() {
       await tester.tap(find.text('Receive'));
       await tester.pumpAndSettle();
       expect(find.text('Choose destination'), findsOneWidget);
+      await tester.ensureVisible(find.text('Local network').first);
+      await tester.tap(find.text('Local network').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Direct with relay fallback').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Relay IPv4 address and port'), findsOneWidget);
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Dark mode'));

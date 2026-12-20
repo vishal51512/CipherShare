@@ -7,7 +7,7 @@ import tempfile
 import threading
 
 binary = Path(os.environ.get("CIPHERSHARE", "target/debug/ciphershare")).resolve()
-host = "127.0.0.1"
+host = os.environ.get("CIPHERSHARE_TEST_IP", "127.0.0.1")
 
 
 def cmd(who, *args):
@@ -39,6 +39,49 @@ def relay_case(punch):
         recv.kill()
         relay.kill()
         relay.wait()
+
+
+def fallback_case():
+    """Replace only the sender's rendezvous hint with a silent UDP socket."""
+    relay = sp.Popen([binary, "relay", host+":0", host, host], stderr=sp.PIPE, text=True)
+    address = relay.stderr.readline().split()[-1]
+    server = (host, int(address.split(":")[-1]))
+    recv = sp.Popen(cmd("b", "receive", a, "fallback", "--bind", host+":0",
+                        "--relay", address, "--punch"))
+    stopped = threading.Event()
+    with udp() as proxy, udp() as silent:
+        proxy.settimeout(.2)
+        def forward():
+            client = None
+            while not stopped.is_set():
+                try:
+                    data, source = proxy.recvfrom(65535)
+                except TimeoutError:
+                    continue
+                if source == server:
+                    if data.startswith(b"CSR1"):
+                        data = f"CSR1{host}:{silent.getsockname()[1]}".encode()
+                    proxy.sendto(data, client)
+                elif data != b"\0":
+                    client = source
+                    proxy.sendto(data, server)
+        thread = threading.Thread(target=forward,daemon=True)
+        thread.start()
+        try:
+            output = sp.run(cmd("a", "send", b, f"{host}:{proxy.getsockname()[1]}",
+                                "payload", "--relay", "--punch"),
+                            text=True, capture_output=True, timeout=30)
+            assert output.returncode == 0 and "Retrying via relay" in output.stderr, output.stderr
+            assert recv.wait(timeout=10)==0
+            assert Path("fallback/payload").read_bytes()==payload
+            assert len(run("b","history"))==4
+        finally:
+            stopped.set()
+            thread.join(1)
+            recv.kill()
+            recv.wait()
+            relay.kill()
+            relay.wait()
 
 
 def tamper():
@@ -94,4 +137,5 @@ with tempfile.TemporaryDirectory() as d:
     relay_case(False)
     relay_case(True)
     tamper()
-    print("Relay, hole punching and packet tests passed")
+    fallback_case()
+    print("Relay, direct, automatic fallback and packet tests passed")

@@ -6,6 +6,7 @@ use ciphershare::{
     transfer::Control,
 };
 use clap::{Parser, Subcommand};
+use std::io::Write;
 use std::{
     net::SocketAddr,
     path::PathBuf,
@@ -57,7 +58,7 @@ enum Cmd {
         /// Interpret address as the rendezvous server
         #[arg(long)]
         relay: bool,
-        /// Attempt direct UDP hole punching instead of forwarding
+        /// Try a direct connection first and relay on timeout
         #[arg(long, requires = "relay")]
         punch: bool,
         #[arg(required = true)]
@@ -110,7 +111,7 @@ async fn main() -> Result<()> {
         } => return ciphershare::relay::serve(bind, [receiver_ip, sender_ip]).await,
         Cmd::Discover => {
             for a in network::discover().await? {
-                println!("{a}")
+                writeln!(std::io::stdout(), "{a}")?
             }
             return Ok(());
         }
@@ -120,14 +121,15 @@ async fn main() -> Result<()> {
     match cli.cmd {
         Cmd::Identity { qr } => {
             let id = fingerprint(&p.cert);
-            println!("{id}\n{}", hex::encode(&p.cert));
+            writeln!(std::io::stdout(), "{id}\n{}", hex::encode(&p.cert))?;
             if qr {
-                println!(
+                writeln!(
+                    std::io::stdout(),
                     "{}",
                     qrcode::QrCode::new(id)?
                         .render::<qrcode::render::unicode::Dense1x2>()
                         .build()
-                );
+                )?;
             }
         }
         Cmd::Pair { code, fingerprint } => p.pair(&code, &fingerprint)?,
@@ -137,7 +139,7 @@ async fn main() -> Result<()> {
                 "unknown device"
             );
         }
-        Cmd::Verify { peer } => println!("{}", fingerprint(&p.peer(&peer)?)),
+        Cmd::Verify { peer } => writeln!(std::io::stdout(), "{}", fingerprint(&p.peer(&peer)?))?,
         Cmd::History | Cmd::Trusted => {
             let sql = if matches!(cli.cmd, Cmd::History) {
                 "SELECT time||' UTC '||direction||' '||peer||' '||bytes||' bytes' FROM history ORDER BY rowid DESC LIMIT 100"
@@ -148,7 +150,7 @@ async fn main() -> Result<()> {
                 p.db.prepare(sql)?
                     .query_map([], |r| r.get::<_, String>(0))?
             {
-                println!("{}", r?)
+                writeln!(std::io::stdout(), "{}", r?)?
             }
         }
         Cmd::Send {
@@ -232,6 +234,6 @@ async fn run(
     }
     .run(p, &c, &progress)
     .await?;
-    println!("Complete: {bytes} bytes");
+    writeln!(std::io::stdout(), "Complete: {bytes} bytes")?;
     Ok(())
 }

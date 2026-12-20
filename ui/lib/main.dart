@@ -103,12 +103,14 @@ class _DashboardState extends State<Dashboard> {
     Icons.tune_rounded,
   ];
   final address = TextEditingController(),
+      relay = TextEditingController(),
       code = TextEditingController(),
       pin = TextEditingController();
   final files = <String>{};
   final nearby = <String>[];
   Map profile = {}, stats = {};
   String? peer, folder, issue;
+  int route = 0;
   bool receive = false,
       visible = true,
       busy = false,
@@ -139,7 +141,7 @@ class _DashboardState extends State<Dashboard> {
 
   @override
   void dispose() {
-    for (final c in [code, pin, address]) {
+    for (final c in [code, pin, address, relay]) {
       c.dispose();
     }
     super.dispose();
@@ -252,11 +254,14 @@ class _DashboardState extends State<Dashboard> {
     try {
       await call('start', {
         'job': {
-          'address': receive ? '0.0.0.0:45454' : address.text.trim(),
+          'address': receive
+              ? (route == 0 ? '0.0.0.0:45454' : '0.0.0.0:0')
+              : (route == 0 ? address.text.trim() : relay.text.trim()),
+          if (route != 0) 'route': [relay.text.trim(), route == 1],
           'peer': peer,
           'paths': receive ? [] : files.toList(),
           'output': receive ? folder : null,
-          'visible': receive && visible,
+          'visible': receive && visible && route == 0,
         },
       });
       while (mounted) {
@@ -452,7 +457,9 @@ class _DashboardState extends State<Dashboard> {
               ),
           ] else ...[
             hint(
-              'Accept one transfer from the selected device on UDP port 45454. Use a private destination folder.',
+              route == 0
+                  ? 'Accept one transfer on UDP port 45454. Use a private destination folder.'
+                  : 'Use the same rendezvous server on both devices. Choose a private destination.',
             ),
             OutlinedButton.icon(
               onPressed: busy ? null : () => pick(true),
@@ -479,7 +486,35 @@ class _DashboardState extends State<Dashboard> {
               ],
               onChanged: busy ? null : (s) => setState(() => peer = s),
             ),
-          if (!receive)
+          DropdownButtonFormField<int>(
+            value: route,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Connection'),
+            items: const [
+              DropdownMenuItem(value: 0, child: Text('Local network')),
+              DropdownMenuItem(
+                value: 1,
+                child: Text('Direct with relay fallback'),
+              ),
+              DropdownMenuItem(value: 2, child: Text('Relay only')),
+            ],
+            onChanged: busy ? null : (v) => setState(() => route = v!),
+          ),
+          if (route != 0) ...[
+            hint(
+              'Use a trusted server. It can see both IP addresses. File contents stay encrypted.',
+            ),
+            TextField(
+              controller: relay,
+              enabled: !busy,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Relay IPv4 address and port',
+                hintText: '192.0.2.5:47000',
+              ),
+            ),
+          ],
+          if (!receive && route == 0)
             TextField(
               enabled: !busy,
               controller: address,
@@ -493,9 +528,10 @@ class _DashboardState extends State<Dashboard> {
             onPressed:
                 available &&
                     peer != null &&
-                    (receive
-                        ? folder != null
-                        : files.isNotEmpty && address.text.trim().isNotEmpty)
+                    (route == 0
+                        ? receive || address.text.trim().isNotEmpty
+                        : relay.text.trim().isNotEmpty) &&
+                    (receive ? folder != null : files.isNotEmpty)
                 ? start
                 : null,
             icon: const Icon(Icons.lock_outline, size: 18),
@@ -530,6 +566,7 @@ class _DashboardState extends State<Dashboard> {
                 onTap: busy
                     ? null
                     : () => setState(() {
+                        route = 0;
                         address.text = a;
                         receive = false;
                       }),
@@ -685,7 +722,7 @@ class _DashboardState extends State<Dashboard> {
       'Only the selected trusted device can connect. Keys use system credential storage. Incomplete files remain in the destination for resume.',
     ),
     hint(
-      'Preferences apply to this session. Packages and internet relay controls are available in the CLI. Use an external QR reader for fingerprint scanning.',
+      'Preferences apply to this session. Use the CLI for offline packages. Use an external QR reader for fingerprint scanning.',
     ),
   ]);
 

@@ -43,7 +43,11 @@ return reachability. Once both endpoints register, a repeated hello
 receives CSR1 and the opposite observed socket address as ASCII. This
 control plane supplies routing hints only. The same UDP sockets are
 handed to Quinn. Direct mode sends four probes toward the reported peer.
-Forwarding mode keeps the relay address as the remote address. The
+The receiver accepts a mutually authenticated connection from either
+route. If the initial direct handshake times out, the sender uses the
+same bound socket and retries through the registered relay. This happens
+before opening a file stream. Certificate errors are terminal and never
+trigger fallback. Forwarding mode uses the relay address from the start. The
 relay copies opaque datagrams between registered tuples without filtering
 on QUIC's greasable fixed bit. The registration timeout is 60 seconds,
 and the server exits with a timeout error after 90 seconds of inactivity.

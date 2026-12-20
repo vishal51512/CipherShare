@@ -155,11 +155,22 @@ pub async fn session(
             socket,
             Arc::new(quinn::TokioRuntime),
         )?;
-        let conn = tokio::time::timeout(
-            Duration::from_secs(15),
-            ep.connect_with(cfg, target, "ciphershare.local")?,
-        )
-        .await??;
+        // Keep the registered UDP socket and NAT mapping. Only retry before
+        // an authenticated session exists, never replay application bytes.
+        let connect = |remote| ep.connect_with(cfg.clone(), remote, "ciphershare.local");
+        let fallback = match route {
+            Some((relay, true)) if target != relay => Some(relay),
+            _ => None,
+        };
+        let budget = if fallback.is_some() { 4 } else { 15 };
+        let attempt = tokio::time::timeout(Duration::from_secs(budget), connect(target)?).await;
+        let conn = match (attempt, fallback) {
+            (Err(_) | Ok(Err(quinn::ConnectionError::TimedOut)), Some(relay)) => {
+                eprintln!("Direct connection timed out. Retrying via relay.");
+                tokio::time::timeout(Duration::from_secs(15), connect(relay)?).await??
+            }
+            (result, _) => result??,
+        };
         check(&conn, id)?;
         (ep, conn)
     };
