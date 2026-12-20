@@ -1,0 +1,5 @@
+rust_input: crate::api
+rust_root: ..
+dart_output: lib/bridge
+web: false
+auto_upgrade_dependency: false

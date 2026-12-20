@@ -1,4 +1,6 @@
 use anyhow::{Context, Result, bail, ensure};
+#[cfg(target_os = "android")]
+use keyring_core as keyring;
 use rcgen::{CertificateParams, KeyPair, PKCS_ED25519};
 use ring::digest::{SHA256, digest};
 use rusqlite::{Connection, params};
@@ -28,12 +30,24 @@ impl Profile {
     pub fn open(portable: Option<PathBuf>) -> Result<Self> {
         let dir = match &portable {
             Some(p) => p.clone(),
+            #[cfg(target_os = "android")]
+            None => crate::android::HOME
+                .get()
+                .context("Android key storage unavailable")?
+                .clone(),
+            #[cfg(not(target_os = "android"))]
             None => directories::ProjectDirs::from("org", "CipherShare", "CipherShare")
                 .context("missing home directory")?
                 .data_local_dir()
                 .to_owned(),
         };
-        fs::create_dir_all(&dir)?;
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.recursive(true).create(&dir)?;
         let db = Connection::open(dir.join("devices.sqlite"))?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS trust(id TEXT PRIMARY KEY,cert BLOB NOT NULL);
@@ -53,7 +67,12 @@ BEGIN IMMEDIATE;")?;
                 Err(e) => return Err(e.into()),
             }
         } else {
-            #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+            #[cfg(not(any(
+                target_os = "android",
+                target_os = "linux",
+                target_os = "macos",
+                target_os = "windows"
+            )))]
             bail!("system key storage unavailable");
             let entry = keyring::Entry::new("org.ciphershare", "ed25519-v1")?;
             match entry.get_secret() {
