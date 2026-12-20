@@ -69,6 +69,7 @@ pub async fn session(
     addr: SocketAddr,
     listen: bool,
     visible: bool,
+    route: Option<(SocketAddr, bool)>,
 ) -> Result<(Endpoint, Connection)> {
     let initial = ring::cipher_suite::TLS13_AES_128_GCM_SHA256
         .tls13()
@@ -83,6 +84,18 @@ pub async fn session(
     transport
         .max_concurrent_uni_streams(0u32.into())
         .max_concurrent_bidi_streams(1u32.into());
+    let client_bind = if addr.is_ipv4() {
+        "0.0.0.0:0"
+    } else {
+        "[::]:0"
+    }
+    .parse()?;
+    let bind = if listen { addr } else { client_bind };
+    let (socket, target) = match route {
+        Some((relay, direct)) => crate::relay::register(bind, relay, listen, direct).await?,
+        None => (std::net::UdpSocket::bind(bind)?, addr),
+    };
+    socket.set_nonblocking(true)?;
     let (ep, conn) = if listen {
         let verifier =
             WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider()).build()?;
@@ -97,9 +110,14 @@ pub async fn session(
             initial,
         )?));
         conf.transport_config(Arc::new(transport));
-        let ep = Endpoint::server(conf, addr)?;
+        let ep = Endpoint::new(
+            Default::default(),
+            Some(conf),
+            socket,
+            Arc::new(quinn::TokioRuntime),
+        )?;
         eprintln!("Listening on {}", ep.local_addr()?);
-        let daemon = if visible {
+        let daemon = if visible && route.is_none() {
             advertise(ep.local_addr()?.port())
                 .map_err(|_| eprintln!("Discovery unavailable"))
                 .ok()
@@ -131,17 +149,15 @@ pub async fn session(
             initial,
         )?));
         cfg.transport_config(Arc::new(transport));
-        let ep = Endpoint::client(
-            if addr.is_ipv4() {
-                "0.0.0.0:0"
-            } else {
-                "[::]:0"
-            }
-            .parse()?,
+        let ep = Endpoint::new(
+            Default::default(),
+            None,
+            socket,
+            Arc::new(quinn::TokioRuntime),
         )?;
         let conn = tokio::time::timeout(
             Duration::from_secs(15),
-            ep.connect_with(cfg, addr, "ciphershare.local")?,
+            ep.connect_with(cfg, target, "ciphershare.local")?,
         )
         .await??;
         check(&conn, id)?;

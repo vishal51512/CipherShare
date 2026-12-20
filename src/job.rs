@@ -7,12 +7,14 @@ use crate::{
 use anyhow::{Result, bail};
 use std::{net::SocketAddr, path::PathBuf, sync::atomic::Ordering, time::Duration};
 
+#[derive(serde::Deserialize)]
 pub struct Job {
     pub peer: String,
     pub address: SocketAddr,
     pub paths: Vec<PathBuf>,
     pub output: Option<PathBuf>,
     pub visible: bool,
+    pub route: Option<(SocketAddr, bool)>,
 }
 
 async fn cancelled(c: &Control) {
@@ -24,7 +26,7 @@ impl Job {
     pub async fn run(&self, p: &Profile, c: &Control, progress: Report<'_>) -> Result<u64> {
         let peer = &self.peer;
         let (ep, conn) = tokio::select! {
-        r=network::session(p,peer,self.address,self.output.is_some(),self.visible)=>r?,
+        r=network::session(p,peer,self.address,self.output.is_some(),self.visible,self.route)=>r?,
         _=cancelled(c)=>bail!("cancelled"),
         };
         let operation = async {
@@ -52,7 +54,7 @@ impl Job {
         };
         p.db.execute(
             "INSERT INTO history(peer,direction,bytes) VALUES(?,?,?)",
-            rusqlite::params![peer, direction, bytes],
+            rusqlite::params![peer, direction, i64::try_from(bytes)?],
         )?;
         Ok(bytes)
     }

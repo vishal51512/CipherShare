@@ -33,3 +33,24 @@ backpressure. The price of resumability and checking disk contents is
 multiple reads. The transfer is atomic per new file, never per tree.
 Trust changes affect new sessions. On discovery only an address and port
 are used. Discovery does not prove identity.
+
+## Optional rendezvous
+
+The one-pair forwarder accepts only the configured source IPs. A device
+sends CSH1, a role byte (receiver 0, sender 1) and 16 zero bytes.
+It echoes CSP1, the role and a 16-byte random challenge to demonstrate
+return reachability. Once both endpoints register, a repeated hello
+receives CSR1 and the opposite observed socket address as ASCII. This
+control plane supplies routing hints only. The same UDP sockets are
+handed to Quinn. Direct mode sends four probes toward the reported peer.
+Forwarding mode keeps the relay address as the remote address. The
+relay copies opaque datagrams between registered tuples without filtering
+on QUIC's greasable fixed bit. The registration timeout is 60 seconds,
+and the server exits with a timeout error after 90 seconds of inactivity.
+
+Use a trusted rendezvous operator for direct mode. Routing hints can be
+spoofed, cause probes toward unintended addresses, expose public endpoints
+or block availability. The challenge does not authenticate users. A
+shared public IP can allow a competing client to take a slot. Use firewall
+allowlists, rate limits and a fresh process per pair. Never expose an
+unrestricted public relay. The QUIC identity checks apply on every route.

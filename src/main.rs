@@ -23,6 +23,12 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Cmd {
+    /// Run a one-pair UDP rendezvous and opaque forwarding service
+    Relay {
+        bind: SocketAddr,
+        receiver_ip: std::net::IpAddr,
+        sender_ip: std::net::IpAddr,
+    },
     /// Show fingerprint and public pairing code
     Identity {
         #[arg(long)]
@@ -48,6 +54,12 @@ enum Cmd {
     Send {
         peer: String,
         address: SocketAddr,
+        /// Interpret address as the rendezvous server
+        #[arg(long)]
+        relay: bool,
+        /// Attempt direct UDP hole punching instead of forwarding
+        #[arg(long, requires = "relay")]
+        punch: bool,
         #[arg(required = true)]
         paths: Vec<PathBuf>,
     },
@@ -59,6 +71,10 @@ enum Cmd {
         bind: SocketAddr,
         #[arg(long)]
         hidden: bool,
+        #[arg(long)]
+        relay: Option<SocketAddr>,
+        #[arg(long, requires = "relay")]
+        punch: bool,
     },
     /// Encrypt a file in age v1 format
     Pack {
@@ -87,6 +103,11 @@ async fn main() -> Result<()> {
             }
             return package(&source, &target, password, decrypt);
         }
+        Cmd::Relay {
+            bind,
+            receiver_ip,
+            sender_ip,
+        } => return ciphershare::relay::serve(bind, [receiver_ip, sender_ip]).await,
         Cmd::Discover => {
             for a in network::discover().await? {
                 println!("{a}")
@@ -134,13 +155,39 @@ async fn main() -> Result<()> {
             peer,
             address,
             paths,
-        } => run(&p, &peer, address, paths, None, false).await?,
+            relay,
+            punch,
+        } => {
+            run(
+                &p,
+                &peer,
+                address,
+                paths,
+                None,
+                false,
+                relay.then_some((address, punch)),
+            )
+            .await?
+        }
         Cmd::Receive {
             peer,
             bind,
             output,
             hidden,
-        } => run(&p, &peer, bind, vec![], Some(output), !hidden).await?,
+            relay,
+            punch,
+        } => {
+            run(
+                &p,
+                &peer,
+                bind,
+                vec![],
+                Some(output),
+                !hidden,
+                relay.map(|a| (a, punch)),
+            )
+            .await?
+        }
         _ => unreachable!(),
     }
     Ok(())
@@ -153,6 +200,7 @@ async fn run(
     paths: Vec<PathBuf>,
     output: Option<PathBuf>,
     visible: bool,
+    route: Option<(SocketAddr, bool)>,
 ) -> Result<()> {
     let c = Arc::new(Control::default());
     let controls = c.clone();
@@ -180,6 +228,7 @@ async fn run(
         paths,
         output,
         visible,
+        route,
     }
     .run(p, &c, &progress)
     .await?;
