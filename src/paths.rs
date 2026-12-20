@@ -45,7 +45,13 @@ pub fn validate(name: &str) -> Result<()> {
 }
 
 pub fn directory(path: &Path) -> Result<()> {
-    match fs::create_dir(path) {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    match builder.create(path) {
         Ok(()) => (),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
         Err(e) => return Err(e.into()),

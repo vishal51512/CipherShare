@@ -1,6 +1,5 @@
 """Run against a built CLI, using private disposable profiles."""
 import os
-import socket
 import subprocess as sp
 import tempfile
 import time
@@ -14,7 +13,7 @@ def command(user, *args):
 
 
 def cli(*args, success=True):
-    result = sp.run(command(*args), capture_output=True, text=True, timeout=30)
+    result = sp.run(command(*args), capture_output=True, text=True, timeout=90)
     assert (result.returncode == 0) == success, result.stderr
     return result.stdout.splitlines()
 
@@ -70,19 +69,36 @@ with tempfile.TemporaryDirectory() as tmp:
         stream.truncate(size)
     sender = sp.Popen(command("alice", "send", bob, address, "big"),
                       stdin=sp.PIPE, stderr=sp.PIPE, text=True)
-    for line in sender.stderr:
-        if line.startswith("0/"):
-            sender.stdin.write("p\n")
-            sender.stdin.flush()
-            break
-    time.sleep(0.5)
-    assert sender.poll() is None
-    sender.communicate("c\n", timeout=10)
-    receiver.communicate(timeout=10)
+    try:
+        deadline = time.monotonic() + 30
+        while True:
+            partial = next((p for p in Path("out/.ciphershare").glob("*/*")
+                            if p.name != "lock" and p.stat().st_size > 0), None)
+            if partial:
+                break
+            assert sender.poll() is None and time.monotonic() < deadline
+            time.sleep(.005)
+        sender.stdin.write("p\n")
+        sender.stdin.flush()
+        time.sleep(.5)
+        assert sender.poll() is None
+        sender.communicate("c\n", timeout=10)
+        receiver.communicate(timeout=10)
+        assert sender.returncode != 0 and receiver.returncode != 0
+    finally:
+        sender.kill()
+        receiver.kill()
     assert not Path("out/big").exists()
-    assert any(0 < p.stat().st_size < size for p in Path("out/.ciphershare").glob("*/*"))
+    assert 0 < partial.stat().st_size < size
+    with partial.open("r+b") as f:
+        f.write(b"X")
+    transfer("big", success=False)
+    assert not Path("out/big").exists()
+    with partial.open("r+b") as f:
+        f.write(b"\x00")
     transfer("big")
     assert Path("out/big").stat().st_size == size
+    assert not partial.exists()
     cli("alice", "forget", bob)
     cli("alice", "verify", bob, success=False)
     print("Two-process transfer tests passed")

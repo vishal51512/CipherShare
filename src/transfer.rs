@@ -198,7 +198,10 @@ async fn accept_file(
             .open(&partial)
             .await?
     } else {
-        File::options()
+        let mut options = File::options();
+        #[cfg(unix)]
+        options.mode(0o600);
+        options
             .read(true)
             .write(true)
             .create_new(true)
@@ -262,7 +265,16 @@ pub async fn receive(
     directory(&stage)?;
     let stage = stage.join(fingerprint(peer.as_bytes()));
     directory(&stage)?;
-    let lock = std::fs::File::create(stage.join("lock"))?;
+    // Even a pre-existing staging lock must never cause truncation or link traversal.
+    let lock_path = stage.join("lock");
+    let lock = if regular(&lock_path)? {
+        std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(lock_path)?
+    } else {
+        std::fs::File::create_new(lock_path)?
+    };
     lock.try_lock()
         .context("another receive session is active")?;
     let mut total = 0u64;
