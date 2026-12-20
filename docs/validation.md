@@ -66,21 +66,22 @@ sizes, taking repeated samples on idle hardware.
 
 ## Dependency review
 
-OSV-Scanner v2.2.3 scanned Cargo.lock and ui/pubspec.lock. The final scan
-covered 379 Rust and 44 Dart packages. Upgrading age and rusqlite removed
-the earlier curve25519-dalek and SQLite advisories. Four unmaintained
-transitive dependencies remain, with no fixed version reported. Recheck
-upstream replacements before releasing.
+OSV-Scanner v2.2.3 reported no known issues across the 357 Rust,
+44 Dart and 13 optional Python packages scanned in this revision.
 
-| Advisory | Dependency |
-| --- | --- |
-| [RUSTSEC-2026-0374](https://osv.dev/RUSTSEC-2026-0374) | basic-toml 0.1.10 |
-| [RUSTSEC-2026-0371](https://osv.dev/RUSTSEC-2026-0371) | zbus_names 4.3.5 |
-| [RUSTSEC-2026-0370](https://osv.dev/RUSTSEC-2026-0370) | zvariant 5.15.1 |
-| [RUSTSEC-2026-0372](https://osv.dev/RUSTSEC-2026-0372) | zvariant_derive 5.15.1 |
+The previous scan flagged four unmaintained dependencies. The Linux
+credential backend now uses dbus-secret-service-keyring-store in place
+of zbus, removing zvariant, zvariant_derive and zbus_names. The local
+[i18n-config patch](../vendor/i18n-config/PATCH.md) replaces basic-toml
+with toml 1. This patch requires manual upstream monitoring. The scan
+does not independently verify vendored code or runtime security.
 
-Reproduce with `osv-scanner scan source -L Cargo.lock -L ui/pubspec.lock`.
-CI separately runs cargo-audit. A dependency scan is not a source audit.
+```sh
+osv-scanner scan source -L Cargo.lock -L ui/pubspec.lock
+osv-scanner scan source -L requirements.txt:scripts/webrtc-requirements.txt
+```
+
+CI separately runs cargo-audit.
 
 ## Latest Linux verification
 
@@ -98,3 +99,23 @@ and looked up the peer in transfer history. Run it with
 `bash scripts/test-native-linux.sh` after building the debug CLI and
 library and resolving Flutter packages. The script needs D-Bus and
 gnome-keyring-daemon. It creates a disposable home.
+
+## Network and platform coverage
+
+The fallback test replaces the direct address hint with a silent UDP
+socket. It checks that the sender retries through the relay and the
+receiver writes one matching file and one history entry. The suite
+passed on loopback and on a non-loopback IPv4 address of the same
+Linux machine. To use another interface, set CIPHERSHARE_TEST_IP to
+a local IPv4 address. No real public NAT or carrier network was tested.
+
+The optional WebRTC test used two aiortc processes and two CLI processes
+on the same host, exchanged SDP locally, and verified a 1,048,631-byte
+file inside a folder. Linux Secret Service testing compared the
+fingerprint from the previous CLI with the updated CLI using the same
+isolated keyring. Both retrieved the same identity.
+
+Cargo dependency resolution was checked for Android ARM64, Windows x64
+MSVC and macOS ARM64. Native builds and device behavior on these targets
+remain unverified. The GitHub Actions workflow must run on the respective
+hosts before publishing artifacts.

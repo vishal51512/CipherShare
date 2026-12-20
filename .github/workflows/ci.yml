@@ -14,6 +14,11 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo build --locked && cargo test --locked
       - run: python3 tests/process.py && python3 tests/network.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: "pip install --only-binary=:all: -r scripts/webrtc-requirements.txt"
+      - run: python tests/webrtc.py
       - run: cargo doc --no-deps --locked
   audit:
     runs-on: ubuntu-latest

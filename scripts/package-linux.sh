@@ -12,6 +12,6 @@ cmp "target/$profile/libciphershare.so" "$bundle/lib/libciphershare.so"
 tar -czf "$out" \
     --transform="s|^target/$profile/|bin/|" \
     --transform="s|^$bundle|desktop|" \
-    "target/$profile/ciphershare" "$bundle" LICENSE README.md SECURITY.md docs
+    "target/$profile/ciphershare" "$bundle" LICENSE README.md SECURITY.md docs scripts/webrtc.py scripts/webrtc-requirements.txt vendor/i18n-config/LICENSE.txt
 tar -tzf "$out" >/dev/null
 sha256sum "$out"

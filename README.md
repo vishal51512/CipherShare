@@ -107,13 +107,27 @@ ciphershare receive SENDER_FINGERPRINT ./inbox --relay 192.0.2.5:47000
 ciphershare send RECEIVER_FINGERPRINT 192.0.2.5:47000 ./notes --relay
 ```
 
-Append `--punch` on both clients to try direct UDP through the rendezvous
-server. If NAT prevents a connection, cancel both sides, restart the
-server and repeat without that flag. Fallback is manual. No WebRTC,
-automatic ICE negotiation, hosted service or TCP fallback is included.
+Append `--punch` on both clients to try direct UDP first. If the
+sender's direct handshake times out after four seconds, it tries the
+relay automatically with a fresh QUIC handshake on the same socket.
+Authentication failures stop the transfer. A disconnected transfer
+needs an explicit resume. Without `--punch`, forwarding starts immediately.
+
+In Flutter choose **Direct with relay fallback** or **Relay only** on
+both devices and enter the same relay IPv4 address and port. Receiving
+through the relay disables mDNS announcements for that transfer.
+There is no hosted rendezvous service or TCP fallback.
+
 The relay sees addresses, sizes and timing and can disrupt delivery. It
 never receives private keys or terminates TLS. Both endpoints still
 require mutual pairing. See [protocol](docs/protocol.md).
+
+## Optional WebRTC transport
+
+An experimental [WebRTC adapter](docs/webrtc.md) runs alongside the CLI
+and carries encrypted QUIC datagrams through a WebRTC data channel. It
+requires Python 3.12 and manual offer/answer exchange. Flutter's relay
+modes use native UDP and do not require Python.
 
 ## Development
 
