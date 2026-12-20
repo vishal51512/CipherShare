@@ -1,5 +1,4 @@
 use anyhow::{Context, Result, bail, ensure};
-#[cfg(target_os = "android")]
 use keyring_core as keyring;
 use rcgen::{CertificateParams, KeyPair, PKCS_ED25519};
 use ring::digest::{SHA256, digest};
@@ -67,14 +66,7 @@ BEGIN IMMEDIATE;")?;
                 Err(e) => return Err(e.into()),
             }
         } else {
-            #[cfg(not(any(
-                target_os = "android",
-                target_os = "linux",
-                target_os = "macos",
-                target_os = "windows"
-            )))]
-            bail!("system key storage unavailable");
-            let entry = keyring::Entry::new("org.ciphershare", "ed25519-v1")?;
+            let entry = identity_entry()?;
             match entry.get_secret() {
                 Ok(b) => Zeroizing::new(b),
                 Err(keyring::Error::NoEntry) => {
@@ -113,4 +105,36 @@ BEGIN IMMEDIATE;")?;
         ensure!(fingerprint(&bytes) == id, "invalid trust record");
         Ok(bytes.into())
     }
+}
+
+fn identity_entry() -> Result<keyring::Entry> {
+    #[cfg(target_os = "linux")]
+    let store = dbus_secret_service_keyring_store::Store::new()?;
+    #[cfg(target_os = "windows")]
+    let store = windows_native_keyring_store::Store::new()?;
+    #[cfg(target_os = "macos")]
+    let store = apple_native_keyring_store::keychain::Store::new()?;
+    #[cfg(target_os = "android")]
+    let store = keyring::get_default_store().context("Android credential store unavailable")?;
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "windows",
+        target_os = "macos",
+        target_os = "android"
+    ))]
+    {
+        let provider: std::sync::Arc<keyring::CredentialStore> = store;
+        Ok(keyring::Entry::new_in_store(
+            &provider,
+            "org.ciphershare",
+            "ed25519-v1",
+        )?)
+    }
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "windows",
+        target_os = "macos",
+        target_os = "android"
+    )))]
+    bail!("system key storage unavailable")
 }
